@@ -1,0 +1,41 @@
+;;; zenote-tests.el --- Isolated regression tests -*- lexical-binding: t; -*-
+(require 'ert)
+(require 'cl-lib)
+(require 'zenote)
+
+(ert-deftest zenote-independent-trees ()
+  (save-window-excursion
+    (let* ((default-directory (file-name-as-directory (make-temp-file "notes" t)))
+           (a (expand-file-name "a")) (b (expand-file-name "b"))
+           one two)
+      (dolist (dir (list a b))
+        (make-directory dir)
+        (with-temp-file (expand-file-name "same.org" dir) (insert dir)))
+      (setq one (zenote-tree-open "a") two (zenote-tree-open b))
+      (with-current-buffer one
+        (should (equal (zenote-item-read-to-org-path) (expand-file-name "same.org" a)))
+        (let ((buf (find-file-noselect (zenote-item-read-to-org-path))))
+          (with-current-buffer buf (insert "edits"))
+          (cl-letf (((symbol-function 'read-string) (lambda (&rest _) "renamed")))
+            (zenote-item-rename))
+          (should (equal (buffer-file-name buf) (expand-file-name "renamed.org" a)))
+          (let ((kill-ring nil))
+            (zenote-yank-files)
+            (should (string-match-p "edits" (car kill-ring))))
+          (with-current-buffer buf (save-buffer))
+          (kill-buffer buf)
+          (should-not (file-exists-p (expand-file-name "same.org" a)))))
+      (with-current-buffer two
+        (should (file-exists-p (zenote-item-read-to-org-path)))
+        (goto-char (point-max))
+        (should-error (zenote-item-delete) :type 'user-error))
+      (kill-buffer one) (kill-buffer two)
+      (delete-directory default-directory t))))
+
+(ert-deftest zenote-empty-tree ()
+  (with-temp-buffer
+    (zenote-tree-mode)
+    (setq-local zenote-path temporary-file-directory)
+    (should-error (zenote-item-read-to-org-path) :type 'user-error)
+    (should-error (zenote-item-to-org-path "../other") :type 'user-error)
+    (should-error (zenote-yank-files) :type 'user-error)))

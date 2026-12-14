@@ -44,3 +44,15 @@ The repository includes a =test/= directory with sample notes. Try without any o
 #+begin_src sh
 emacs -q --eval '(progn (add-to-list (quote load-path) default-directory) (require (quote zenote)) (zenote-tree-open "./test"))'
 #+end_src
+
+* Note trees
+Use =M-x zenote-tree-open= for a directory prompt. Each tree owns its
+directory. Creating a note creates an empty file immediately. Renaming
+also updates the visiting buffer. Save edits before deleting a note.
+=y= copies the current buffer contents when open. =J= and =K= reorder
+only the current view. =G= rebuilds it in directory order.
+
+* Regression tests
+#+begin_src sh
+emacs -Q --batch -L . -l test/zenote-tests.el -f ert-run-tests-batch-and-exit
+#+end_src
