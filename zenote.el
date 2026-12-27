@@ -279,8 +279,7 @@
   (setq zenote-visual-overlays nil))
 
 (defun zenote-visual-update ()
-  "Update the visual selection highlighting."
-  (zenote-visual-clear-overlays)
+  "Move one contiguous overlay for the whole visual selection."
   (when zenote-visual-active
     (let* ((current (line-number-at-pos))
            (start (min zenote-visual-anchor current))
@@ -288,12 +287,12 @@
       (save-excursion
         (goto-char (point-min))
         (forward-line (1- start))
-        (dotimes (_ (1+ (- end start)))
-          (let ((ov (make-overlay (line-beginning-position)
-                                  (min (1+ (line-end-position)) (point-max)))))
-            (overlay-put ov 'face 'zenote-visual-selection-face)
-            (push ov zenote-visual-overlays))
-          (forward-line 1))))))
+        (let ((beg (point)))
+          (forward-line (1+ (- end start)))
+          (unless zenote-visual-overlays
+            (setq zenote-visual-overlays (list (make-overlay beg (point))))
+            (overlay-put (car zenote-visual-overlays) 'face 'zenote-visual-selection-face))
+          (move-overlay (car zenote-visual-overlays) beg (point)))))))
 
 (defun zenote-visual-get-selected-items ()
   "Get list of items in the visual selection, or current item if no selection."
@@ -318,19 +317,29 @@
 (defun zenote-yank-files ()
   "Copy current edits when available, otherwise read from disk."
   (interactive)
-  (let (chunks)
-    (dolist (item (zenote-visual-get-selected-items))
-      (let* ((file (zenote-item-to-org-path item))
-             (buf (find-buffer-visiting file)))
-        (cond (buf (push (with-current-buffer buf
-                           (save-restriction (widen) (buffer-string))) chunks))
-              ((file-regular-p file)
-               (push (with-temp-buffer (insert-file-contents file)
-                                       (buffer-string)) chunks)))))
-    (unless chunks (user-error "No notes to copy"))
-    (kill-new (substring-no-properties (string-join (nreverse chunks) "\n")))
+  (let ((files (mapcar #'zenote-item-to-org-path (zenote-visual-get-selected-items)))
+        (count 0))
+    ;; Append directly to one buffer instead of retaining all note strings
+    ;; alongside their concatenation.  Track the count separately for empty notes.
+    (with-temp-buffer
+      (let ((output (current-buffer)))
+        (dolist (file files)
+          (let ((buf (find-buffer-visiting file)))
+            (when (or buf (file-regular-p file))
+              (when (> count 0) (insert "\n"))
+              (if buf
+                  (with-current-buffer buf
+                    (save-restriction
+                      (widen)
+                      (with-current-buffer output
+                        (insert-buffer-substring-no-properties buf))))
+                (insert-file-contents file)
+                (goto-char (point-max)))
+              (cl-incf count)))))
+      (when (zerop count) (user-error "No notes to copy"))
+      (kill-new (buffer-substring-no-properties (point-min) (point-max))))
     (when zenote-visual-active (zenote-visual-exit))
-    (message "Copied %d note(s)" (length chunks))))
+    (message "Copied %d note(s)" count)))
 
 (provide 'zenote)
 ;;; zenote.el ends here
